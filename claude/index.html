@@ -2993,23 +2993,29 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
     state.grp = sel.value;
   }
 
+  const STATE_BOX = { board: 'board', plan: 'plan', backlog: 'matrix', epics: 'epics', cps: 'cps' };
   function renderState() {
-    if (state.phase === 'connecting') {
-      $('now').innerHTML = '';
-      $('rituals').innerHTML = '';
-      $('planbar').innerHTML = '';
-      $('board').innerHTML = '<div class="state"><h2>Łączę z bazą…</h2><p>Za chwilę pojawią się Twoje zadania.</p></div>';
-      return true;
-    }
-    if (state.phase === 'nodb') {
-      $('now').innerHTML = '';
-      $('rituals').innerHTML = '';
-      $('board').innerHTML = '<div class="state"><h2>Baza jest niedostępna w tym widoku</h2><p>Tablica zapisuje zadania w bazie tego artefaktu. Otwórz ją w claude.ai po zalogowaniu.</p></div>';
+    const ph = state.phase;
+    if (ph === 'ready') return false;
+    $('now').innerHTML = '';
+    $('rituals').innerHTML = '';
+    $('planbar').innerHTML = '';
+    if ($('epics-bar')) $('epics-bar').innerHTML = '';
+    let html;
+    if (ph === 'nodb') {
+      html = '<div class="state"><h2>Baza jest niedostępna w tym widoku</h2><p>Tablica działa w claude.ai po zalogowaniu.</p></div>';
       $('btn-new').hidden = true;
       $('btn-import').hidden = true;
-      return true;
+    } else if (ph === 'nosheet') {
+      html = `<div class="state"><h2>Podłącz arkusz z bazą</h2><p>Tablica trzyma zadania, checkpointy i epiki w arkuszu Google (zakładki Tasks, Checkpoints, Epics), żeby każdy model widział tę samą bazę.</p>${state.canWrite ? '<p><button class="btn primary" data-action="shop-sheet">Podłącz arkusz</button></p>' : ''}</div>`;
+    } else if (ph === 'sheeterr') {
+      html = `<div class="state"><h2>Nie mogę otworzyć bazy w arkuszu</h2><p>${esc(state.sheetErr || 'Arkusz chwilowo nie odpowiada.')}</p><p><button class="btn primary" data-action="sdb-retry">Spróbuj ponownie</button>${shop.sid ? ` <a class="btn ghost" href="${esc(sheetUrl(shop.sid))}" target="_blank" rel="noopener noreferrer">${ic('ext')}Otwórz arkusz</a>` : ''}${state.canWrite ? ' <button class="btn ghost" data-action="shop-sheet">Zmień arkusz</button>' : ''}</p></div>`;
+    } else {
+      html = '<div class="state"><h2>Łączę z bazą…</h2><p>Czytam zadania z arkusza Google. Za chwilę się pojawią.</p></div>';
     }
-    return false;
+    const box = $(STATE_BOX[state.view] || 'board');
+    if (box) box.innerHTML = html;
+    return true;
   }
 
   function renderAll() {
@@ -3385,6 +3391,7 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
     if (!name) return 'Wpisz nazwę listy.';
     if (name.length > 90) return 'Nazwa listy może mieć najwyżej 90 znaków.';
     if (BAD_TAB.test(name)) return 'Nazwa listy nie może zawierać znaków [ ] * ? / \\ :';
+    if (SDB_NOT_SHOP.some((t) => t.toLowerCase() === name.toLowerCase())) return 'Ta nazwa jest zajęta przez moduł tablicy (Tasks, Checkpoints, Epics, Info).';
     if (shop.lists.some((l) => l.title.toLowerCase() === name.toLowerCase())) return 'Lista o tej nazwie już jest.';
     return '';
   }
@@ -3483,7 +3490,7 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
         } catch (e) { listErr = e; }
         const props = dig(p, 'properties'), tabs = dig(p, 'sheets');
         shop.title = (props && props.title) || 'Arkusz';
-        shop.lists = (Array.isArray(tabs) ? tabs : []).map((s) => (s && s.properties) || s).filter((s) => s && s.title && !s.hidden)
+        shop.lists = (Array.isArray(tabs) ? tabs : []).map((s) => (s && s.properties) || s).filter((s) => s && s.title && !s.hidden && !SDB_NOT_SHOP.includes(String(s.title)))
           .sort((a, b) => (a.index || 0) - (b.index || 0)).map((s) => ({ id: s.sheetId, title: String(s.title) }));
         shop.partial = false;
         // nie znamy kart arkusza: zamiast pustego ekranu pokazujemy ostatnio używaną listę
@@ -3715,7 +3722,7 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
     return `<form class="dlg" data-form="shop-sheet">
       <h2>Arkusz z zakupami</h2>
       ${shop.sid ? `<p>Teraz: <a href="${esc(sheetUrl(shop.sid))}" target="_blank" rel="noopener noreferrer">${esc(shop.title || 'arkusz Google')}</a></p>` : ''}
-      <p class="hint">Wklej link do innego arkusza Google. Każda jego karta będzie listą. Kolumny: Kupione, Pozycja, Ilość, Notatka, Dodano, ID.</p>
+      <p class="hint">Wklej link do innego arkusza Google. To ten sam arkusz, w którym tablica trzyma bazę: zakładki Tasks, Checkpoints i Epics (utworzę je, jeśli ich nie ma). Każda inna karta będzie listą zakupów. Kolumny list: Kupione, Pozycja, Ilość, Notatka, Dodano, ID.</p>
       ${field('f-surl', 'Link do arkusza', '<input type="text" id="f-surl" name="url" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off" required>')}
       <p class="err" id="f-err"></p>
       <div class="dlg-actions"><button type="button" class="btn ghost" data-action="close">Anuluj</button><button class="btn primary">Podłącz</button></div>
@@ -5659,6 +5666,7 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
       case 'view': state.view = el.dataset.view; try { localStorage.setItem('teraz.view', state.view); } catch (_) {} renderAll(); if (state.view === 'mail') initMail(); if (state.view === 'shop') shopStart(false); break;
       case 'shop-toggle': shopToggle(el.dataset.key); break;
       case 'shop-retry': shopStart(true); break;
+      case 'sdb-retry': sdbStart(true); break;
       case 'shop-refresh': if (shop.sid && state.mcp) shopLoad(true); else shopStart(true); break;
       case 'shop-newlist': if (state.canWrite && shop.sid) openDialog('shop-list'); break;
       case 'shop-sheet': if (state.canWrite) openDialog('shop-sheet'); break;
@@ -5985,6 +5993,408 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
   }, 30000);
   setInterval(() => { if (state.timer && state.timer.endAt) tickTimer(); }, 1000);
 
+  // ---------- Baza w arkuszu Google: moduły Tasks, Checkpoints, Epics ----------
+  // Zadania, checkpointy i epiki leżą w tym samym arkuszu co Zakupy (meta/zakupy), po jednej zakładce na moduł,
+  // więc każdy model (Claude, ChatGPT, Gemini…) czyta i zapisuje tę samą bazę. Wiersz 1 = parametry (nagłówki);
+  // kolumny czytamy po nazwie, więc kolejność można zmieniać, a cudze dodatkowe kolumny zostają nietknięte.
+  // Tekst idzie z apostrofem (arkusz zapisuje jak wpisany ręcznie), żeby nie zrobił z niego daty, liczby ani formuły.
+  const SDB = {
+    Tasks: {
+      idHead: 'ID',
+      cols: [
+        ['ID', 'id', 'id'], ['Tytuł', 'title', 'text'], ['Status', 'status', 'str'], ['Ćwiartka', 'quadrant', 'str'],
+        ['Priorytet', 'priority', 'str'], ['Epik_klucz', 'group', 'int'], ['Kontekst', 'ctx', 'str'],
+        ['Szacunek_min', 'estMin', 'num'], ['Przepracowane_min', 'spentMin', 'num'], ['Termin', 'due', 'day'],
+        ['Done_gdy', 'doneWhen', 'text'], ['Krok_teraz', 'nextStep', 'text'], ['Kroki_JSON', 'steps', 'json'],
+        ['Notatki', 'notes', 'text'], ['Wymaga_urzędu', 'needsOffice', 'bool'], ['Zablokowane', 'blocked', 'bool'],
+        ['Blokuje', 'blocker', 'str'], ['Krok_odblokowujący', 'unblockStep', 'str'], ['Etykiety', 'labels', 'list'],
+        ['Zadanie_nadrzędne_ID', 'parent', 'str'], ['Źródło', 'source', 'str'], ['Źródło_URL', 'sourceUrl', 'str'],
+        ['Nr_ref', 'ref', 'str'], ['Utworzono', 'createdAt', 'ts'], ['Zaktualizowano', 'updatedAt', 'ts'],
+        ['Rozpoczęto', 'startedAt', 'ts'], ['Zakończono', 'completedAt', 'ts'], ['Anulowano', 'cancelledAt', 'ts'],
+        ['Wstrzymano', 'pausedAt', 'ts'], ['Powód_anulowania', 'cancelReason', 'str'], ['Rozwiązanie', 'resolution', 'str'],
+        ['Dowód', 'proof', 'str'], ['Sfera', 'area', 'str'], ['Wpływ', 'impact', 'str'], ['Mail_thread_ID', 'mailThreadId', 'str'],
+        ['Ostatni_checkpoint', 'lastCheckpointAt', 'ts'], ['Załączniki_JSON', 'attachments', 'json'], ['Inne_JSON', '*', 'extra'],
+      ],
+    },
+    Checkpoints: {
+      idHead: 'ID',
+      cols: [
+        ['ID', 'id', 'id'], ['Task_ID', 'taskId', 'str'], ['Tytuł_zadania', 'taskTitle', 'text'], ['Zrobione', 'done', 'text'],
+        ['Dalej', 'next', 'text'], ['Powód', 'reason', 'text'], ['Utworzono', 'createdAt', 'ts'], ['Inne_JSON', '*', 'extra'],
+      ],
+    },
+    Epics: {
+      idHead: 'Klucz',
+      cols: [['Klucz', 'key', 'str'], ['Krótka_nazwa', 'short', 'text'], ['Pełna_nazwa_opis', 'full', 'text']],
+    },
+  };
+  const SDB_TABS = Object.keys(SDB);
+  // te zakładki to moduły tablicy, nie listy zakupów
+  const SDB_NOT_SHOP = SDB_TABS.concat(['Info']);
+  Object.values(SDB).forEach((m) => {
+    m.byHead = {};
+    m.fields = new Set();
+    m.cols.forEach(([h, f, t]) => { m.byHead[h] = { f, t }; if (f !== '*') m.fields.add(f); });
+    m.hdr = m.cols.map((c) => c[0]);
+    m.sheetId = null;
+    m.colCount = 26;
+  });
+  const sdb = { sid: null, ready: false, starting: false, loading: false, pending: 0, gen: 0, sig: {}, queue: Promise.resolve(), soon: null, loadedAt: 0, groupsBase: { names: {}, short: {} } };
+  const STATUS_FROM = {};
+  STATUSES.forEach((s) => { STATUS_FROM[s] = s; STATUS_FROM[String(STATUS_LABEL[s] || '').toLowerCase()] = s; });
+  const colL = (n) => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+  const unq = (v) => { const s = v == null ? '' : String(v); return s.charAt(0) === "'" ? s.slice(1) : s; };
+  const newDocId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  function parseDay(s) {
+    if (!s) return null;
+    let m = /^(\d{4}-\d{2}-\d{2})/.exec(s);
+    if (m) return m[1];
+    m = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/.exec(s);
+    return m ? `${m[3]}-${pad(Number(m[2]))}-${pad(Number(m[1]))}` : s;
+  }
+  function parseTs(s) {
+    if (!s) return null;
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s;
+    const m = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
+    if (!m) return s;
+    const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+    return isNaN(d) ? s : d.toISOString();
+  }
+  function cellIn(t, raw) {
+    const s0 = unq(raw), s = s0.trim();
+    switch (t) {
+      case 'bool': return isTrue(s);
+      case 'int': { const n = parseInt(s, 10); return isNaN(n) ? null : n; }
+      case 'num': { const n = Number(s.replace(',', '.')); return s === '' || isNaN(n) ? null : n; }
+      case 'json': { if (!s) return []; try { const v = JSON.parse(s); return Array.isArray(v) ? v : []; } catch (_) { return []; } }
+      case 'list': return s ? s.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean) : [];
+      case 'day': return parseDay(s);
+      case 'ts': return parseTs(s);
+      case 'text': return s ? s0 : '';
+      default: return s === '' ? null : s;
+    }
+  }
+  function cellOut(t, v) {
+    if (t === 'bool') return v === true || (typeof v === 'string' && isTrue(v));
+    if (t === 'num' || t === 'int') { const n = Number(v); return v == null || v === '' || isNaN(n) ? '' : n; }
+    if (t === 'json') return Array.isArray(v) && v.length ? "'" + JSON.stringify(v) : '';
+    if (t === 'list') return Array.isArray(v) && v.length ? "'" + v.join(', ') : '';
+    if (v == null || v === '') return '';
+    return "'" + String(v);
+  }
+  const extrasOf = (m, rec) => {
+    const x = {};
+    Object.keys(rec || {}).forEach((k) => { if (k !== 'id' && !m.fields.has(k) && rec[k] !== undefined) x[k] = rec[k]; });
+    return x;
+  };
+  function rowToRec(name, row) {
+    const m = SDB[name], rec = {};
+    let extra = null;
+    m.hdr.forEach((h, i) => {
+      const c = m.byHead[h];
+      if (!c) return;
+      if (c.f === '*') { const s = unq(row[i]).trim(); if (s) { try { extra = JSON.parse(s); } catch (_) {} } return; }
+      rec[c.f] = cellIn(c.t, row[i]);
+    });
+    if (extra && typeof extra === 'object' && !Array.isArray(extra)) Object.keys(extra).forEach((k) => { if (!m.fields.has(k) && k !== 'id') rec[k] = extra[k]; });
+    if (name === 'Tasks') {
+      rec.status = STATUS_FROM[String(rec.status || '').trim().toLowerCase()] || 'backlog';
+      rec.quadrant = /^Q[1-4]$/i.test(rec.quadrant || '') ? rec.quadrant.toUpperCase() : 'Q2';
+      rec.priority = /^P[1-3]$/i.test(rec.priority || '') ? rec.priority.toUpperCase() : 'P2';
+      if (rec.impact) rec.impact = String(rec.impact).toLowerCase();
+      if (rec.estMin == null) rec.estMin = 15;
+      if (rec.spentMin == null) rec.spentMin = 0;
+    }
+    return rec;
+  }
+  // cells: one value per header column; null = leave that cell as it is
+  function recCells(name, rec, full) {
+    const m = SDB[name], out = m.hdr.map(() => null);
+    const extraNeeded = full || Object.keys(rec).some((k) => k !== 'id' && k !== '__all' && !m.fields.has(k));
+    m.hdr.forEach((h, i) => {
+      const c = m.byHead[h];
+      if (!c) { if (full) out[i] = ''; return; }
+      if (c.f === '*') { if (extraNeeded) { const x = extrasOf(m, rec.__all || rec); out[i] = Object.keys(x).length ? "'" + JSON.stringify(x) : ''; } return; }
+      if (full || Object.prototype.hasOwnProperty.call(rec, c.f)) out[i] = cellOut(c.t, rec[c.f]);
+    });
+    while (out.length && out[out.length - 1] === null) out.pop();
+    return out;
+  }
+  const sdbErr = (e) => (e && e.code === 'not_found' ? e : { code: 'sheet', message: shopErrorText(e).replace(/\.\s*$/, ''), cause: e });
+
+  async function sdbValues(range) {
+    const r = await sheetsCall('get_values', { spreadsheetId: sdb.sid, range }, true);
+    const raw = dig(payloadOf(r) || {}, 'values');
+    return Array.isArray(raw) ? raw : [];
+  }
+  // tworzy brakujące zakładki modułów i dopisuje brakujące nagłówki na końcu wiersza 1;
+  // istniejące zakładki czyta od razu w całości (równolegle), więc pierwsze wczytanie nie pyta arkusza drugi raz
+  async function sdbEnsure() {
+    const p = payloadOf(await sheetsCall('get_spreadsheet', { spreadsheetId: sdb.sid, fields: ['sheets.properties.sheetId', 'sheets.properties.title', 'sheets.properties.gridProperties.columnCount'] }, true)) || {};
+    const list = dig(p, 'sheets');
+    const tabs = (Array.isArray(list) ? list : []).map((s) => (s && s.properties) || s).filter((s) => s && s.title);
+    const have = [];
+    for (const name of SDB_TABS) {
+      const m = SDB[name], t = tabs.find((x) => String(x.title) === name);
+      const heads = m.cols.map((c) => c[0]);
+      if (t) { m.sheetId = t.sheetId; m.colCount = (t.gridProperties && t.gridProperties.columnCount) || 26; have.push(name); continue; }
+      const id = 100000 + Math.floor(Math.random() * 2000000000), cols = Math.max(26, heads.length);
+      await sheetsCall('update_spreadsheet', { spreadsheetId: sdb.sid, requests: [
+        { addSheet: { properties: { sheetId: id, title: name, gridProperties: { rowCount: 1000, columnCount: cols, frozenRowCount: 1 } } } },
+        { repeatCell: { range: { sheetId: id, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: heads.length }, cell: { userEnteredFormat: { textFormat: { bold: true }, backgroundColorStyle: { rgbColor: { red: 0.914, green: 0.945, blue: 1 } } } }, fields: 'userEnteredFormat.textFormat.bold,userEnteredFormat.backgroundColorStyle' } },
+      ] });
+      await sheetsCall('update_values', { spreadsheetId: sdb.sid, range: `${tabRef(name)}!A1:${colL(heads.length)}1`, values: [heads] });
+      m.sheetId = id; m.colCount = cols; m.hdr = heads.slice(); m.first = [heads.slice()];
+    }
+    const read = await Promise.all(have.map((name) => sdbValues(tabRef(name))));
+    for (let i = 0; i < have.length; i++) {
+      const name = have[i], m = SDB[name], values = read[i];
+      const heads = m.cols.map((c) => c[0]);
+      const hdr = (values[0] || []).map((h) => unq(h).trim());
+      while (hdr.length && !hdr[hdr.length - 1]) hdr.pop();
+      const missing = heads.filter((h) => !hdr.includes(h));
+      if (missing.length) {
+        const need = hdr.length + missing.length;
+        if (need > m.colCount) {
+          await sheetsCall('update_spreadsheet', { spreadsheetId: sdb.sid, requests: [{ appendDimension: { sheetId: m.sheetId, dimension: 'COLUMNS', length: need - m.colCount } }] });
+          m.colCount = need;
+        }
+        await sheetsCall('update_values', { spreadsheetId: sdb.sid, range: `${tabRef(name)}!${colL(hdr.length + 1)}1:${colL(need)}1`, values: [missing] });
+        hdr.push(...missing);
+      }
+      m.hdr = hdr;
+      values[0] = hdr.slice();
+      m.first = values;
+    }
+  }
+  // jedna zakładka: nagłówki + rekordy; wiersze bez ID (dopisane przez inny model) dostają ID przy zapisie
+  async function sdbRead(name) {
+    const m = SDB[name], values = m.first || await sdbValues(tabRef(name));
+    m.first = null;
+    const hdr = (values[0] || []).map((h) => unq(h).trim());
+    while (hdr.length && !hdr[hdr.length - 1]) hdr.pop();
+    if (hdr.length) m.hdr = hdr;
+    const idIdx = m.hdr.indexOf(m.idHead);
+    const recs = [], fixes = [], seen = new Set();
+    let maxKey = 0;
+    if (name === 'Epics') values.slice(1).forEach((r) => { const n = parseInt(unq((r || [])[idIdx]), 10); if (!isNaN(n)) maxKey = Math.max(maxKey, n); });
+    for (let i = 1; i < values.length; i++) {
+      const row = values[i];
+      if (!Array.isArray(row) || !row.some((c) => unq(c).trim())) continue;
+      const rec = rowToRec(name, row);
+      const idf = name === 'Epics' ? 'key' : 'id';
+      if (!rec[idf] || seen.has(rec[idf])) {
+        rec[idf] = name === 'Epics' ? String(++maxKey) : newDocId();
+        if (idIdx >= 0) fixes.push({ row: i + 1, id: rec[idf], was: unq(row[idIdx]).trim() });
+      }
+      seen.add(rec[idf]);
+      recs.push(rec);
+    }
+    return { recs, fixes };
+  }
+  async function sdbFixIds(name, fixes) {
+    const m = SDB[name], idIdx = m.hdr.indexOf(m.idHead);
+    if (idIdx < 0 || !fixes.length) return;
+    const L = colL(idIdx + 1), col = await sdbValues(`${tabRef(name)}!${L}1:${L}`);
+    for (const f of fixes) {
+      // piszemy tylko tam, gdzie od odczytu nic się nie zmieniło
+      if (unq((col[f.row - 1] || [])[0]).trim() !== f.was) continue;
+      await sheetsCall('update_values', { spreadsheetId: sdb.sid, range: `${tabRef(name)}!${L}${f.row}`, values: [["'" + f.id]] });
+    }
+  }
+  const epicMaps = (recs) => {
+    const names = {}, short = {};
+    recs.forEach((r) => { const k = String(r.key); short[k] = r.short || r.full || `Epik ${k}`; names[k] = r.full || short[k]; });
+    return { names, short };
+  };
+  function sdbRender(name) {
+    if (name === 'Tasks') {
+      applyPrio();
+      const sb = $('subs-box');
+      if (sb) sb.innerHTML = subsHtml(sb.dataset.pid);
+    }
+    if (name === 'Tasks' || name === 'Epics') renderGroups();
+    clearTimeout(sdb.renderT);
+    sdb.renderT = setTimeout(() => { if (state.phase === 'ready') renderAll(); }, 0);
+  }
+  async function sdbLoadAll(force) {
+    const gen = sdb.gen, got = {};
+    const res = await Promise.all(SDB_TABS.map((name) => sdbRead(name)));
+    SDB_TABS.forEach((name, i) => { got[name] = res[i]; });
+    // w międzyczasie zapisaliśmy coś lokalnie: ten odczyt jest starszy, następny przyjdzie po zapisie
+    if (gen !== sdb.gen || sdb.pending) return false;
+    sdb.loadedAt = Date.now();
+    SDB_TABS.forEach((name) => {
+      const recs = got[name].recs, sig = JSON.stringify(recs);
+      if (!force && sig === sdb.sig[name]) return;
+      sdb.sig[name] = sig;
+      if (name === 'Tasks') state.tasks = recs;
+      else if (name === 'Checkpoints') state.checkpoints = recs.slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 300);
+      else { const g = epicMaps(recs); state.groups = g.names; state.groupsShort = g.short; sdb.groupsBase = JSON.parse(JSON.stringify(g)); }
+      sdbRender(name);
+    });
+    if (state.canWrite) SDB_TABS.forEach((name) => { if (got[name].fixes.length) sdbQueue(() => sdbFixIds(name, got[name].fixes)).catch(() => {}); });
+    return true;
+  }
+  function sdbQueue(fn) {
+    sdb.pending++;
+    sdb.gen++;
+    const run = sdb.queue.catch(() => {}).then(fn);
+    sdb.queue = run;
+    return run.catch((e) => { throw sdbErr(e); }).finally(() => {
+      sdb.pending--;
+      clearTimeout(sdb.soon);
+      sdb.soon = setTimeout(() => { if (!sdb.pending) sdbRefresh(); }, 1500);
+    });
+  }
+  async function sdbRefresh() {
+    if (!sdb.ready || sdb.pending || sdb.loading) return;
+    sdb.loading = true;
+    try { await sdbLoadAll(false); } catch (_) { /* zostają ostatnie dane; kolejna próba przy następnym odświeżeniu */ } finally { sdb.loading = false; }
+  }
+  async function sdbFindRow(name, id) {
+    const m = SDB[name];
+    for (let tries = 0; tries < 2; tries++) {
+      const idIdx = m.hdr.indexOf(m.idHead);
+      if (idIdx < 0) throw { code: 'tool_error', message: `w zakładce ${name} brakuje kolumny ${m.idHead}` };
+      const L = colL(idIdx + 1), col = await sdbValues(`${tabRef(name)}!${L}1:${L}`);
+      if (unq((col[0] || [])[0]).trim() !== m.idHead) { await sdbRead(name); continue; } // ktoś przestawił kolumny
+      for (let i = 1; i < col.length; i++) if (unq((col[i] || [])[0]).trim() === String(id)) return i + 1;
+      return 0;
+    }
+    return 0;
+  }
+  const sdbList = (name) => (name === 'Tasks' ? state.tasks : state.checkpoints);
+  function sdbAdd(name, data) {
+    if (!sdb.ready) return Promise.reject({ code: 'sheet', message: 'baza w arkuszu jeszcze się łączy' });
+    const rec = Object.assign({}, data, { id: data.id || newDocId() });
+    if (name === 'Tasks') state.tasks.push(rec); else state.checkpoints.unshift(rec);
+    sdbRender(name);
+    return sdbQueue(async () => {
+      await sheetsCall('append_values', { spreadsheetId: sdb.sid, range: `${tabRef(name)}!A1`, values: [recCells(name, rec, true)] });
+    }).then(() => ({ id: rec.id }));
+  }
+  function sdbUpdate(name, id, patch, mustExist) {
+    if (!sdb.ready) return Promise.reject({ code: 'sheet', message: 'baza w arkuszu jeszcze się łączy' });
+    const list = sdbList(name), local = list.find((x) => x.id === id);
+    if (local) Object.assign(local, patch);
+    sdbRender(name);
+    const cellsRec = Object.assign({}, patch, { __all: local || patch });
+    return sdbQueue(async () => {
+      const row = await sdbFindRow(name, id);
+      if (!row) {
+        if (mustExist || !local) throw { code: 'not_found', message: 'tego wpisu nie ma już w arkuszu (usunięty gdzie indziej). Tablica jest odświeżona' };
+        await sheetsCall('append_values', { spreadsheetId: sdb.sid, range: `${tabRef(name)}!A1`, values: [recCells(name, local, true)] });
+        return;
+      }
+      const cells = recCells(name, cellsRec, false);
+      delete cellsRec.__all;
+      if (!cells.length) return;
+      await sheetsCall('update_values', { spreadsheetId: sdb.sid, range: `${tabRef(name)}!A${row}:${colL(cells.length)}${row}`, values: [cells] });
+    });
+  }
+  function sdbDelete(name, id) {
+    if (!sdb.ready) return Promise.reject({ code: 'sheet', message: 'baza w arkuszu jeszcze się łączy' });
+    if (name === 'Tasks') state.tasks = state.tasks.filter((x) => x.id !== id);
+    else state.checkpoints = state.checkpoints.filter((x) => x.id !== id);
+    sdbRender(name);
+    return sdbQueue(async () => {
+      const row = await sdbFindRow(name, id), m = SDB[name];
+      if (!row) return;
+      if (m.sheetId != null) {
+        await sheetsCall('update_spreadsheet', { spreadsheetId: sdb.sid, requests: [{ deleteDimension: { range: { sheetId: m.sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }] });
+      } else {
+        await sheetsCall('update_values', { spreadsheetId: sdb.sid, range: `${tabRef(name)}!A${row}:${colL(m.hdr.length)}${row}`, values: [m.hdr.map(() => '')] });
+      }
+    });
+  }
+  // epiki: zapis całej listy jak w meta/groups, ale scalony z tym, co w arkuszu dopisały inne modele
+  function sdbSetGroups(names, short) {
+    if (!sdb.ready) return Promise.reject({ code: 'sheet', message: 'baza w arkuszu jeszcze się łączy' });
+    const base = sdb.groupsBase, keys = new Set([...Object.keys(base.short), ...Object.keys(base.names), ...Object.keys(short), ...Object.keys(names)]);
+    const del = [], put = {};
+    keys.forEach((k) => {
+      if (!(k in short) && !(k in names)) { del.push(k); return; }
+      if (short[k] !== base.short[k] || names[k] !== base.names[k]) put[k] = { short: short[k] || names[k] || '', full: names[k] || '' };
+    });
+    state.groups = Object.assign({}, names);
+    state.groupsShort = Object.assign({}, short);
+    sdbRender('Epics');
+    return sdbQueue(async () => {
+      const fresh = epicMaps((await sdbRead('Epics')).recs);
+      del.forEach((k) => { delete fresh.names[k]; delete fresh.short[k]; });
+      Object.keys(put).forEach((k) => { fresh.short[k] = put[k].short; fresh.names[k] = put[k].full || put[k].short; });
+      const ks = Object.keys(fresh.short).sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+      const m = SDB.Epics, width = m.hdr.length;
+      const rows = ks.map((k) => {
+        const cells = recCells('Epics', { key: k, short: fresh.short[k], full: fresh.names[k] !== fresh.short[k] ? fresh.names[k] : '' }, true);
+        while (cells.length < width) cells.push('');
+        return cells;
+      });
+      await sheetsCall('batch_clear_values', { spreadsheetId: sdb.sid, ranges: [`${tabRef('Epics')}!A2:${colL(width)}`] });
+      if (rows.length) await sheetsCall('update_values', { spreadsheetId: sdb.sid, range: `${tabRef('Epics')}!A2:${colL(width)}${rows.length + 1}`, values: rows });
+      sdb.groupsBase = JSON.parse(JSON.stringify(fresh));
+    });
+  }
+  // state.db dla reszty kodu: tasks/*, checkpoints/* i meta/groups idą do arkusza, wszystko inne do bazy artefaktu
+  function routedDb(db) {
+    const rowDoc = (name, id) => ({
+      update: (patch) => sdbUpdate(name, id, patch, true),
+      set: (data) => sdbUpdate(name, id, data, false),
+      delete: () => sdbDelete(name, id),
+    });
+    return {
+      doc(path) {
+        const p = String(path);
+        if (p.startsWith('tasks/')) return rowDoc('Tasks', p.slice(6));
+        if (p.startsWith('checkpoints/')) return rowDoc('Checkpoints', p.slice(12));
+        if (p === 'meta/groups') return {
+          set: (d) => sdbSetGroups((d && d.names) || {}, (d && d.short) || {}),
+          update: (d) => sdbSetGroups(Object.assign({}, state.groups, (d && d.names) || {}), Object.assign({}, state.groupsShort, (d && d.short) || {})),
+        };
+        return db.doc(path);
+      },
+      collection(name) {
+        if (name === 'tasks') return { add: (d) => sdbAdd('Tasks', d) };
+        if (name === 'checkpoints') return { add: (d) => sdbAdd('Checkpoints', d) };
+        return db.collection(name);
+      },
+    };
+  }
+  async function sdbStart(force) {
+    if (!shop.cfgLoaded || state.phase === 'nodb') return;
+    const sid = shop.sid;
+    if (!sid) { sdb.sid = null; sdb.ready = false; state.phase = 'nosheet'; renderAll(); return; }
+    if (!force && sdb.sid === sid && (sdb.ready || sdb.starting)) return;
+    sdb.sid = sid; sdb.ready = false; sdb.starting = true; sdb.sig = {};
+    SDB_TABS.forEach((n) => { SDB[n].first = null; });
+    state.phase = 'connecting';
+    state.sheetErr = null;
+    renderAll();
+    try {
+      if (!state.mcp) { const c = window.claude; state.mcp = c && typeof c.use === 'function' ? await c.use('mcp') : null; }
+      if (!state.mcp) throw { code: 'not_granted' };
+      await sdbEnsure();
+      if (sdb.sid !== sid) return;
+      await sdbLoadAll(true);
+      if (sdb.sid !== sid) return;
+      sdb.ready = true;
+      state.phase = 'ready';
+      renderGroups();
+      renderAll();
+    } catch (e) {
+      if (sdb.sid !== sid) return;
+      state.sheetErr = shopErrorText(e);
+      state.phase = 'sheeterr';
+      renderAll();
+    } finally {
+      if (sdb.sid === sid) sdb.starting = false;
+    }
+  }
+  // inne modele i telefon piszą do tego samego arkusza: co 45 s i po powrocie do karty czytamy go od nowa
+  setInterval(() => { if (!document.hidden) sdbRefresh(); }, 45000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - sdb.loadedAt > 15000) sdbRefresh(); });
+
   // ---------- boot ----------
   try { const v = localStorage.getItem('teraz.view'); if (VIEWS.includes(v)) state.view = v; } catch (_) {}
   try { const c = localStorage.getItem('teraz.col'); if (['all', 'todo', 'doing', 'paused', 'done'].includes(c)) state.col = c; } catch (_) {}
@@ -6005,7 +6415,7 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
     const c = window.claude;
     const db = c && typeof c.use === 'function' ? await c.use('db') : null;
     if (!db) { state.phase = 'nodb'; renderAll(); if (state.view === 'shop') renderShop(); return; }
-    state.db = db;
+    state.db = routedDb(db);
     const user = await c.use('user');
     // "Rozbij z AI" asks Claude on the viewer's own account; without it the button stays hidden
     state.sample = await c.use('sample');
@@ -6022,16 +6432,9 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
     if (user && (await user.can('data.write')) === false) state.canWrite = false;
     if (!state.canWrite) { $('btn-new').hidden = true; $('btn-import').hidden = true; }
     syncVoiceBtn();
-    state.phase = 'ready';
+    // phase 'ready' ustawia sdbStart, gdy baza z arkusza się wczyta
 
-    db.collection('tasks').onSnapshot((snap) => {
-      state.tasks = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
-      applyPrio();
-      const sb = $('subs-box');
-      if (sb) sb.innerHTML = subsHtml(sb.dataset.pid);
-      renderGroups();
-      renderAll();
-    }, (err) => toast(errorText(err)));
+    // zadania, checkpointy i epiki: z arkusza Google (sdbStart), nie z bazy artefaktu
 
     // plan dnia: jeden dokument na dzień z oknami (godziny + miejsce)
     db.collection('plan').orderBy('day', 'desc').limit(60).onSnapshot((snap) => {
@@ -6048,11 +6451,6 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
       else renderAll();
     }, () => {});
 
-    db.collection('checkpoints').orderBy('createdAt', 'desc').limit(300).onSnapshot((snap) => {
-      state.checkpoints = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
-      renderAll();
-    }, (err) => toast(errorText(err)));
-
     // łańcuch dnia: jeden dokument na dzień łańcucha (od 4:00); ✓ klika tylko Wojtek
     db.collection('rituals').orderBy('day', 'desc').limit(120).onSnapshot((snap) => {
       state.rituals = {};
@@ -6066,14 +6464,6 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
       state.routineCfg = snap.exists ? snap.data() : null;
     }, () => {});
 
-    db.doc('meta/groups').onSnapshot((snap) => {
-      const data = snap.exists ? snap.data() : null;
-      state.groups = (data && data.names) || {};
-      state.groupsShort = (data && data.short) || {};
-      renderGroups();
-      renderAll();
-    }, () => {});
-
     // which Google Sheet holds the shopping lists (shared, so the phone and the laptop use the same one)
     db.doc('meta/zakupy').onSnapshot((snap) => {
       const data = snap.exists ? snap.data() : null;
@@ -6082,7 +6472,8 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
       shop.sid = sid;
       shop.cfgLoaded = true;
       if (state.view === 'shop') shopStart(false);
-    }, () => { shop.cfgLoaded = true; if (state.view === 'shop') shopStart(false); });
+      sdbStart(false);
+    }, () => { shop.cfgLoaded = true; if (state.view === 'shop') shopStart(false); sdbStart(false); });
 
     renderAll();
   })();

@@ -4,6 +4,11 @@ Tablica zadań pod ADHD: jedno zadanie naraz, epiki w swimlane'ach, kroki i minu
 
 ## Co tu jest
 
+Dwie wersje tablicy:
+
+- `claude/` — **tablica z claude.ai** (artefakt „ADHD board”). To główna wersja, ta z linku w claude.ai.
+- katalog główny — wersja PWA poza claude.ai (paczka `.apk`), z osobną bazą w przeglądarce.
+
 W głównym katalogu leży gotowa aplikacja webowa (PWA), z której PWABuilder robi paczkę `.apk`:
 
 - `index.html` — cała tablica w jednym pliku
@@ -54,3 +59,41 @@ strony — trzeba ją podlinkować zamiast osadzać, albo trzymać dane na serwe
 Niezależnie od tego w prawym dolnym rogu są dwa przyciski: **⤓ Kopia** (eksport
 wszystkiego do JSON) i **⤒ Wczytaj** (import z pliku). W konsoli `adhdStorage()`
 pokazuje, które drogi zapisu działają.
+
+## Wersja z claude.ai (`claude/`)
+
+- `claude/index.html` — dokładnie ten plik, który jest opublikowany jako artefakt „ADHD board” w claude.ai.
+  Zmiana w kodzie = nowa wersja artefaktu; ten plik trzymamy z nią w zgodzie.
+- `claude/tests/test_sdb.js` — test bazy w arkuszu na prawdziwym kodzie z `claude/index.html` (bez zależności).
+- `claude/tests/e2e.js` — cała tablica w jsdom z udawanym arkuszem: dodanie zadania, przeniesienie, checkpoint, „Gotowe”, epik, wiersz od innego modelu.
+
+```
+node claude/tests/test_sdb.js
+npm i jsdom@24 && node claude/tests/e2e.js
+```
+
+### Gdzie są dane (od 3.12.2026)
+
+Zadania, checkpointy i epiki leżą w **arkuszu Google**, żeby każdy model (Claude, ChatGPT, Gemini…)
+czytał i zapisywał tę samą bazę. Który arkusz — mówi dokument `meta/zakupy` w bazie artefaktu
+(ten sam arkusz co Zakupy). Zakładki arkusza to moduły:
+
+| Zakładka | Co trzyma |
+|---|---|
+| `Tasks` | zadania (38 kolumn: ID, Tytuł, Status, Ćwiartka, Priorytet, Epik_klucz, Kontekst, Termin, Kroki_JSON, …, Inne_JSON) |
+| `Checkpoints` | gdzie stanąłeś przy przerwanym zadaniu |
+| `Epics` | Klucz, Krótka_nazwa, Pełna_nazwa_opis |
+| `Info` | opis parametrów dla ludzi i modeli |
+| każda inna | lista zakupów (Kupione, Pozycja, Ilość, Notatka, Dodano, ID) |
+
+Zasady zapisu (kod: sekcja „Baza w arkuszu Google” w `claude/index.html`):
+
+- kolumny czytane **po nazwie nagłówka** — kolejność można zmieniać, cudze kolumny zostają nietknięte;
+- brakujące zakładki i nagłówki tablica tworzy sama;
+- tekst zapisywany z apostrofem, żeby arkusz nie zamienił go na datę, liczbę ani formułę;
+- zmiana zadania pisze tylko zmienione komórki, a wiersz szuka po ID tuż przed zapisem;
+- wiersz bez ID (dopisany przez inny model) dostaje ID przy najbliższym odczycie; Status można wpisać po polsku;
+- epiki zapisywane z scaleniem: epik dopisany w arkuszu przez inny model nie ginie;
+- odświeżanie co 45 s i po powrocie do karty.
+
+W bazie artefaktu zostały: plan dnia, łańcuch dnia (rytuały), ustawienia „Dzień dobry”, subskrypcje i wskaźnik arkusza.
