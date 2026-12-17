@@ -64,11 +64,12 @@ pokazuje, które drogi zapisu działają.
 
 - `claude/index.html` — dokładnie ten plik, który jest opublikowany jako artefakt „ADHD board” w claude.ai.
   Zmiana w kodzie = nowa wersja artefaktu; ten plik trzymamy z nią w zgodzie.
+- `claude/tests/test_parcels.js` — sekcja 📦 Paczki: kody odbioru ukryte, błąd Gmaila nie udaje „brak paczek”.
 - `claude/tests/test_sdb.js` — test bazy w arkuszu na prawdziwym kodzie z `claude/index.html` (bez zależności).
 - `claude/tests/e2e.js` — cała tablica w jsdom z udawanym arkuszem: dodanie zadania, przeniesienie, checkpoint, „Gotowe”, epik, wiersz od innego modelu.
 
 ```
-node claude/tests/test_sdb.js
+node claude/tests/test_sdb.js && node claude/tests/test_parcels.js
 npm i jsdom@24 && node claude/tests/e2e.js
 ```
 

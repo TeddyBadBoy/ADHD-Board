@@ -1108,6 +1108,8 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
     t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, ' ').replace(/[|*#>_]+/g, ' ');
     var i = t.indexOf('Zapoznaj się ze szczegółami.');
     if (i >= 0) t = t.slice(i + 28);
+    // kody odbioru i PIN-y nie wychodzą poza tablicę (recenzja Dot, 17.12.2026)
+    t = t.replace(/(kod(?:em|u)?\s+odbioru|kod\s+PIN|PIN|kod\s+QR|kod)(\s*[:=-]?\s*)(?=[A-Z]*\d)[A-Z0-9]{4,10}\b/gi, '$1$2[ukryty]');
     return cut(t, 900);
   }
   function parcelsData(ctx) {
@@ -1122,8 +1124,12 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
           msgs.forEach(function (m) { var d = dateIso(pick(m, 'date', 'internalDate', 'internal_date')); if (!latest || d > latest.d) latest = { m: m, d: d }; });
           if (!latest) return null;
           return { from: cut(senderName(pick(latest.m, 'sender', 'from')), 60), subject: cut(pick(latest.m, 'subject') || '(bez tematu)', 120), date: latest.d, text: mailText(latest.m) };
-        }, function () { return null; });
-      })).then(function (list) { return list.filter(Boolean); });
+        }, function () { return { failed: true }; });
+      })).then(function (list) {
+        // Gmail nie odpowiedział dla żadnego wątku → błąd sekcji, nie „brak paczek”
+        if (list.length && list.every(function (x) { return !x || x.failed; }) && list.some(function (x) { return x && x.failed; })) throw new Error('upstream_error');
+        return list.filter(function (x) { return x && !x.failed; });
+      });
     });
   }
 
@@ -1277,7 +1283,7 @@ button.sbox:hover { border-color: var(--green); color: var(--green); }
       head.push('Sekcje brief dokładnie w tej kolejności, klucze: ' + order.join(', ') + '. Nie dodawaj innych sekcji.');
       if (secs.indexOf('bills') >= 0) head.push('Sekcja bills: dane bills (co zapłacić albo wypowiedzieć) oraz maile z fakturami, rachunkami, wezwaniami do zapłaty i przypomnieniami o płatności; takie maile idą do bills, nie do mail.');
       if (secs.indexOf('mail') >= 0) head.push('Sekcja mail: tylko ważne maile i te wymagające działania: kto, czego chce, do kiedy. Reklamy, newslettery i social pomiń.' + (secs.indexOf('bills') < 0 ? ' Płatności z maili też wpisz tutaj.' : ''));
-      if (secs.indexOf('parcels') >= 0) head.push('Sekcja parcels: paczki z danych parcels (maile przewoźników i sklepów; o paczce rozstrzyga najnowszy mail z tym samym numerem). Linie zaczynaj od „Do odebrania:” albo „Jeszcze nie do odebrania:”. „Do odebrania” tylko wtedy, gdy paczka już leży w punkcie lub Paczkomacie: punkt z adresem, termin odbioru z dniem tygodnia i kod odbioru lub PIN. „Jeszcze nie do odebrania”: oczekuje na nadanie, nadana, w drodze, w doręczeniu; podaj przewidywaną datę i punkt. Przewidywana data dostawy, nawet dzisiejsza, nie oznacza „Do odebrania”. W mailach DHL pasek postępu wymienia wszystkie etapy, a w mailach Temu temat bywa mylący: status bierz z nagłówka i treści. Kilka paczek z tej samej grupy połącz w jedną linię. Paczki doręczone i odebrane pomiń; zwrot do nadawcy z ostatnich 3 dni opisz linią „Problem: …”. Gdy żadna paczka nie czeka ani nie jedzie, napisz jedną linię „brak paczek w drodze”.');
+      if (secs.indexOf('parcels') >= 0) head.push('Sekcja parcels: paczki z danych parcels (maile przewoźników i sklepów; o paczce rozstrzyga najnowszy mail z tym samym numerem). Linie zaczynaj od „Do odebrania:” albo „Jeszcze nie do odebrania:”. „Do odebrania” tylko wtedy, gdy paczka już leży w punkcie lub Paczkomacie: punkt z adresem, termin odbioru z dniem tygodnia. Nigdy nie podawaj kodów odbioru, PIN-ów ani kodów QR, nawet gdy są w danych. „Jeszcze nie do odebrania”: oczekuje na nadanie, nadana, w drodze, w doręczeniu; podaj przewidywaną datę i punkt. Przewidywana data dostawy, nawet dzisiejsza, nie oznacza „Do odebrania”. W mailach DHL pasek postępu wymienia wszystkie etapy, a w mailach Temu temat bywa mylący: status bierz z nagłówka i treści. Kilka paczek z tej samej grupy połącz w jedną linię. Paczki doręczone i odebrane pomiń; zwrot do nadawcy z ostatnich 3 dni opisz linią „Problem: …”. Gdy żadna paczka nie czeka ani nie jedzie, napisz jedną linię „brak paczek w drodze”. Gdy sekcja parcels ma ok:false, nigdy nie pisz „brak paczek”: napisz, że nie udało się sprawdzić paczek.');
       if (secs.indexOf('calendar') >= 0) head.push('Sekcja calendar: spotkania z danych calendar na dziś oraz karty z trio.tasks z terminem (due) dziś lub jutro, także przeterminowane i urzędowe (needsOffice; pamiętaj o godzinach urzędów).');
       if (secs.indexOf('news') >= 0) head.push('Sekcja news: pogoda dla miasta i najważniejsze wiadomości z danych news.');
       head.push('trio = trzy zadania na dziś (najwyżej 3 id).');
